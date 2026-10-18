@@ -1,0 +1,599 @@
+# Copyright (C) 2026 Hùng Bùi
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Z Backup 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/z-backup\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-10-18T12:34:56+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: z-backup\n"
+
+#. Plugin Name of the plugin
+#: z-backup.php
+#: includes/class-zbackup-admin.php:40
+#: includes/class-zbackup-admin.php:41
+#: includes/class-zbackup-admin.php:380
+msgid "Z Backup"
+msgstr ""
+
+#. Plugin URI of the plugin
+#: z-backup.php
+msgid "https://github.com/hungbuiwp/z-backup"
+msgstr ""
+
+#. Description of the plugin
+#: z-backup.php
+msgid "Back up and restore your WordPress site as a .zbak / .wpress stream archive or a standard .zip (database + files), with chunked uploads and serialization-safe URL replacement. Reads and writes .wpress files compatible with All-in-One WP Migration."
+msgstr ""
+
+#. Author of the plugin
+#: z-backup.php
+msgid "Hùng Bùi"
+msgstr ""
+
+#. Author URI of the plugin
+#: z-backup.php
+msgid "https://github.com/hungbuiwp"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:71
+#: includes/class-zbackup-progress.php:87
+msgid "Starting..."
+msgstr ""
+
+#. translators: 1: number of database tables, 2: number of files.
+#: includes/class-zbackup-admin.php:73
+#, php-format
+msgid "Backup created: %1$s database tables, %2$s files. Refreshing the list..."
+msgstr ""
+
+#. translators: %s: error message.
+#: includes/class-zbackup-admin.php:75
+#: includes/class-zbackup-cli.php:69
+#, php-format
+msgid "Backup failed: %s"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:76
+msgid "Unknown error"
+msgstr ""
+
+#. translators: %s: HTTP status.
+#: includes/class-zbackup-admin.php:78
+#, php-format
+msgid "Server connection error: %s"
+msgstr ""
+
+#. translators: 1: file name, 2: percentage.
+#: includes/class-zbackup-admin.php:80
+#, php-format
+msgid "Uploading \"%1$s\" (%2$s%%)..."
+msgstr ""
+
+#. translators: %s: error message.
+#: includes/class-zbackup-admin.php:82
+#, php-format
+msgid "Upload failed: %s"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:83
+msgid "Upload complete. Restoring..."
+msgstr ""
+
+#. translators: %s: file name.
+#: includes/class-zbackup-admin.php:85
+#, php-format
+msgid "Restoring %s, please wait..."
+msgstr ""
+
+#. translators: 1: file name, 2: files extracted, 3: SQL statements, 4: rows updated.
+#: includes/class-zbackup-admin.php:87
+#, php-format
+msgid "Restore complete from %1$s: %2$s files extracted, %3$s SQL statements, %4$s rows updated with the new URL."
+msgstr ""
+
+#. translators: 1: failed SQL statements, 2: total SQL statements.
+#: includes/class-zbackup-admin.php:89
+#, php-format
+msgid "Restore finished, but %1$s of %2$s SQL statements failed (some data may be missing). First errors:"
+msgstr ""
+
+#. translators: %s: error message.
+#: includes/class-zbackup-admin.php:91
+#: includes/class-zbackup-cli.php:126
+#, php-format
+msgid "Restore failed: %s"
+msgstr ""
+
+#. translators: %s: file name.
+#: includes/class-zbackup-admin.php:93
+#, php-format
+msgid "Restore the whole site from \"%s\"? The current database and files will be overwritten."
+msgstr ""
+
+#. translators: %s: file name.
+#: includes/class-zbackup-admin.php:95
+#, php-format
+msgid "Delete backup \"%s\"?"
+msgstr ""
+
+#. translators: %s: file name.
+#: includes/class-zbackup-admin.php:97
+#, php-format
+msgid "Deleted %s"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:98
+#: includes/class-zbackup-admin.php:300
+msgid "Could not delete the file."
+msgstr ""
+
+#. translators: 1: file name, 2: result message, 3: number of entries, 4: SHA-256 hash.
+#: includes/class-zbackup-admin.php:100
+#, php-format
+msgid "%1$s: %2$s (entries: %3$s, SHA-256: %4$s)"
+msgstr ""
+
+#. translators: %s: error message.
+#: includes/class-zbackup-admin.php:102
+#, php-format
+msgid "Check failed: %s"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:114
+#: includes/class-zbackup-admin.php:309
+msgid "You are not allowed to do this."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:148
+msgid "Backup complete."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:185
+msgid "Only .zip, .zbak and .wpress files are accepted."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:188
+msgid "Invalid upload id."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:191
+msgid "No chunk data received."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:202
+msgid "Could not write the temporary file in the z-backups folder."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:226
+msgid "Could not finish the uploaded file."
+msgstr ""
+
+#. translators: %s: file name.
+#: includes/class-zbackup-admin.php:252
+#: includes/class-zbackup-cli.php:197
+#, php-format
+msgid "Backup file not found: %s"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:258
+msgid "Restore complete."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:276
+#: includes/class-zbackup-engine.php:1880
+msgid "Unsupported file type."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:315
+msgid "File not found."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:339
+msgid "ZBAK"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:340
+msgid "Single stream file, fastest. Can also include WordPress core."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:341
+msgid "Recommended"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:344
+msgid "WPRESS"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:345
+msgid "Importable with All-in-One WP Migration."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:349
+msgid "ZIP"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:350
+msgid "Standard archive: database.sql + files + manifest.json."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:354
+msgid "ZBAK + ZIP"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:355
+msgid "Creates both files in one run."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:382
+msgid "Back up and restore your site as .zbak, .wpress or .zip archives."
+msgstr ""
+
+#. translators: %s: author name linked to the project on GitHub.
+#: includes/class-zbackup-admin.php:386
+#, php-format
+msgid "Developed by %s"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:395
+msgid "Site"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:399
+msgid "Database"
+msgstr ""
+
+#. translators: 1: database name, 2: number of tables.
+#: includes/class-zbackup-admin.php:403
+#, php-format
+msgid "%1$s (%2$s table)"
+msgid_plural "%1$s (%2$s tables)"
+msgstr[0] ""
+msgstr[1] ""
+
+#: includes/class-zbackup-admin.php:408
+msgid "PHP / ZipArchive"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:409
+msgid "available"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:409
+msgid "missing"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:416
+msgid "1. Create a backup"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:417
+msgid "Archives are written in small chunks, so memory use stays low even for large sites."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:421
+msgid "Backup format"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:441
+msgid "Include WordPress core files (ZBAK and ZIP only)"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:442
+msgid "Exclude media uploads"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:443
+msgid "Exclude themes"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:444
+msgid "Exclude plugins"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:449
+msgid "Start backup"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:463
+msgid "2. Upload and restore"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:464
+msgid "Accepts .zbak, .wpress (All-in-One WP Migration) and .zip backups. Files are uploaded in 2 MB chunks, so server upload limits do not apply."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:468
+msgid "Drop a .zbak, .wpress or .zip file here"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:469
+msgid "or choose a file from your computer"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:471
+msgid "Choose backup file"
+msgstr ""
+
+#. translators: %s: user login.
+#: includes/class-zbackup-admin.php:479
+#, php-format
+msgid "Keep the password of the current account (%s) after restoring"
+msgstr ""
+
+#. translators: %s: number of backups.
+#: includes/class-zbackup-admin.php:500
+#, php-format
+msgid "3. Stored backups (%s)"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:503
+msgid "Folder:"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:512
+msgid "File"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:513
+msgid "Format"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:514
+msgid "Size"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:515
+msgid "SHA-256"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:516
+msgid "Created"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:517
+msgid "Actions"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:523
+msgid "No backups yet. Click \"Start backup\" to create the first one."
+msgstr ""
+
+#: includes/class-zbackup-admin.php:548
+msgid "Download"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:549
+msgid "Restore"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:550
+msgid "Check"
+msgstr ""
+
+#: includes/class-zbackup-admin.php:551
+msgid "Delete"
+msgstr ""
+
+#. translators: %s: archive format.
+#: includes/class-zbackup-cli.php:57
+#, php-format
+msgid "Creating a %s backup..."
+msgstr ""
+
+#. translators: 1: tables, 2: rows, 3: files.
+#: includes/class-zbackup-cli.php:74
+#, php-format
+msgid "Backed up %1$d tables (%2$d rows) and %3$d files."
+msgstr ""
+
+#: includes/class-zbackup-cli.php:106
+msgid "The current database and files will be overwritten. Continue?"
+msgstr ""
+
+#. translators: %s: reason.
+#: includes/class-zbackup-cli.php:111
+#, php-format
+msgid "Invalid backup file: %s"
+msgstr ""
+
+#. translators: 1: failed statements, 2: total statements.
+#: includes/class-zbackup-cli.php:132
+#, php-format
+msgid "%1$d of %2$d SQL statements failed:"
+msgstr ""
+
+#. translators: 1: format, 2: files, 3: SQL statements, 4: rows with replaced URLs.
+#: includes/class-zbackup-cli.php:139
+#, php-format
+msgid "Restore complete (.%1$s): %2$d files, %3$d SQL statements, %4$d rows updated with the new URL."
+msgstr ""
+
+#: includes/class-zbackup-cli.php:155
+msgid "No backups yet."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:139
+msgid "ZBAK stream"
+msgstr ""
+
+#: includes/class-zbackup-engine.php:142
+msgid "WPRESS (All-in-One WP Migration)"
+msgstr ""
+
+#: includes/class-zbackup-engine.php:144
+msgid "ZIP (database + files)"
+msgstr ""
+
+#: includes/class-zbackup-engine.php:250
+msgid "Could not write to the backup file (is the disk full?)."
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:273
+#, php-format
+msgid "Could not create the temporary SQL file: %s"
+msgstr ""
+
+#. translators: %s: requested backup format.
+#: includes/class-zbackup-engine.php:606
+#, php-format
+msgid "Unsupported backup format: %s"
+msgstr ""
+
+#: includes/class-zbackup-engine.php:619
+msgid "Exporting the database..."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:622
+msgid "Scanning files..."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:637
+msgid "Building the .zip archive..."
+msgstr ""
+
+#. translators: %s: archive extension (zbak or wpress).
+#: includes/class-zbackup-engine.php:647
+#, php-format
+msgid "Building the .%s archive..."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:692
+#: includes/class-zbackup-engine.php:1159
+#: includes/class-zbackup-engine.php:1848
+msgid "The PHP ZipArchive extension is not available on this server."
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:698
+#, php-format
+msgid "Could not create the ZIP file: %s"
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:704
+#: includes/class-zbackup-engine.php:724
+#, php-format
+msgid "Could not write the ZIP file: %s"
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:714
+#, php-format
+msgid "Could not reopen the ZIP file: %s"
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:747
+#, php-format
+msgid "Could not create the archive file: %s"
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:924
+#, php-format
+msgid "The backup file does not exist or cannot be read: %s"
+msgstr ""
+
+#. translators: %s: file extension.
+#: includes/class-zbackup-engine.php:930
+#, php-format
+msgid "Unsupported file type: .%s"
+msgstr ""
+
+#: includes/class-zbackup-engine.php:969
+msgid "Extracting files..."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:990
+msgid "Finishing..."
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:1165
+#, php-format
+msgid "Could not open the ZIP file: %s"
+msgstr ""
+
+#. translators: %s: file path.
+#: includes/class-zbackup-engine.php:1280
+#, php-format
+msgid "Could not open the archive file: %s"
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1455
+msgid "Could not open the SQL file for restore."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1489
+msgid "Restoring the database..."
+msgstr ""
+
+#. translators: 1: number of statements executed, 2: MySQL error.
+#: includes/class-zbackup-engine.php:1559
+#, php-format
+msgid "Database restore failed after %1$d statements. MySQL error: %2$s"
+msgstr ""
+
+#. translators: 1: failed statements, 2: total statements, 3: sample errors.
+#: includes/class-zbackup-engine.php:1563
+#, php-format
+msgid "Database restore failed: %1$d of %2$d SQL statements returned an error. Examples: %3$s"
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1608
+msgid "Updating URLs and paths..."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1837
+msgid "The file does not exist or cannot be read."
+msgstr ""
+
+#. translators: %d: ZipArchive error code.
+#: includes/class-zbackup-engine.php:1857
+#, php-format
+msgid "Invalid ZIP structure (error code %d)."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1873
+msgid "The ZIP file is intact and contains the database and files."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1873
+msgid "Warning: database.sql was not found in the ZIP file."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1887
+msgid "The file is too small to be a valid stream archive."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1895
+msgid "Could not open the file for checking."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1949
+msgid "The archive is intact (EOF block, database and CRC32 checksum verified)."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1949
+msgid "The archive is intact (EOF block and database found)."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1951
+msgid "CRC32 checksum mismatch: the archive is damaged."
+msgstr ""
+
+#: includes/class-zbackup-engine.php:1953
+msgid "The archive is missing its EOF block or database.sql."
+msgstr ""
+
+#: includes/class-zbackup-file.php:200
+msgid "Could not write to the destination file (is the disk full?)."
+msgstr ""

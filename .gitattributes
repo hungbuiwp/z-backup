@@ -1,0 +1,8 @@
+* text=auto eol=lf
+*.mo binary
+*.png binary
+*.jpg binary
+
+# Not part of the WordPress.org package
+/.gitattributes export-ignore
+/README.md export-ignore

@@ -1,0 +1,405 @@
+.zbackup-wrap {
+	max-width: 1280px;
+	margin: 20px auto 40px;
+}
+
+.zbackup-header {
+	background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%);
+	color: #fff;
+	padding: 24px 28px;
+	border-radius: 12px;
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 20px;
+	margin-bottom: 24px;
+	box-shadow: 0 10px 25px rgba(15, 23, 42, 0.15);
+}
+
+.zbackup-brand {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.zbackup-logo-icon {
+	font-size: 44px;
+	width: 44px;
+	height: 44px;
+	color: #38bdf8;
+}
+
+.zbackup-header h1 {
+	color: #fff;
+	margin: 0 0 6px;
+	font-size: 26px;
+	font-weight: 700;
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.zbackup-badge {
+	background: #0284c7;
+	color: #fff;
+	font-size: 12px;
+	padding: 3px 10px;
+	border-radius: 99px;
+	font-weight: 600;
+}
+
+.zbackup-subtitle {
+	margin: 0;
+	color: #cbd5e1;
+	font-size: 13.5px;
+}
+
+.zbackup-subtitle code {
+	background: rgba(255, 255, 255, 0.15);
+	color: #7dd3fc;
+	padding: 2px 6px;
+	border-radius: 4px;
+}
+
+.zbackup-meta-stats {
+	display: flex;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+.zbackup-stat-pill {
+	background: rgba(255, 255, 255, 0.08);
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	padding: 8px 14px;
+	border-radius: 8px;
+	font-size: 12.5px;
+}
+
+.zbackup-stat-pill span {
+	display: block;
+	color: #94a3b8;
+	font-size: 11px;
+}
+
+.zbackup-stat-pill strong {
+	color: #f8fafc;
+}
+
+.zbackup-grid {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 24px;
+	margin-bottom: 24px;
+}
+
+@media (max-width: 960px) {
+	.zbackup-grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+.zbackup-card {
+	background: #fff;
+	border: 1px solid #e2e8f0;
+	border-radius: 12px;
+	padding: 24px;
+	box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+}
+
+.zbackup-card h2 {
+	margin-top: 0;
+	font-size: 17px;
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	color: #0f172a;
+}
+
+.zbackup-desc {
+	color: #475569;
+	font-size: 13.5px;
+	margin-bottom: 18px;
+}
+
+.zbackup-subtitle a {
+	color: #7dd3fc;
+}
+
+.zbackup-field {
+	margin: 0 0 16px;
+	padding: 0;
+	border: 0;
+	min-width: 0;
+}
+
+.zbackup-label {
+	font-weight: 600;
+	margin-bottom: 8px;
+	padding: 0;
+	color: #0f172a;
+}
+
+.zbackup-formats {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+@media (max-width: 600px) {
+	.zbackup-formats {
+		grid-template-columns: 1fr;
+	}
+}
+
+.zbackup-format {
+	display: flex;
+	align-items: flex-start;
+	gap: 10px;
+	padding: 12px 14px;
+	border: 1px solid #cbd5e1;
+	border-radius: 8px;
+	background: #fff;
+	cursor: pointer;
+	transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.zbackup-format:hover {
+	border-color: #0284c7;
+}
+
+.zbackup-format.is-checked {
+	border-color: #0284c7;
+	background: #f0f9ff;
+	box-shadow: 0 0 0 1px #0284c7;
+}
+
+.zbackup-format input[type="radio"] {
+	margin: 2px 0 0;
+	flex: none;
+}
+
+.zbackup-format-body {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.zbackup-format-title {
+	font-weight: 600;
+	color: #0f172a;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.zbackup-format-badge {
+	background: #0284c7;
+	color: #fff;
+	font-size: 10.5px;
+	font-weight: 600;
+	padding: 1px 7px;
+	border-radius: 99px;
+}
+
+.zbackup-format-desc {
+	font-size: 12.5px;
+	color: #64748b;
+	line-height: 1.45;
+}
+
+.zbackup-checkboxes {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	margin-bottom: 18px;
+	background: #f8fafc;
+	padding: 12px 14px;
+	border-radius: 8px;
+	border: 1px solid #e2e8f0;
+}
+
+.zbackup-checkboxes label {
+	line-height: 1.5;
+}
+
+.zbackup-checkboxes-restore {
+	margin-top: 14px;
+}
+
+.zbackup-btn-primary {
+	width: 100%;
+	display: flex !important;
+	align-items: center;
+	justify-content: center;
+	gap: 8px;
+	font-weight: 600 !important;
+}
+
+.wp-core-ui .button.zbackup-btn-primary .dashicons,
+.wp-core-ui .button.zbackup-btn-primary .dashicons::before {
+	font-size: 20px;
+	width: 20px;
+	height: 20px;
+	line-height: 20px;
+	margin: 0;
+	vertical-align: middle;
+}
+
+.zbackup-dropzone {
+	border: 2px dashed #94a3b8;
+	background: #f8fafc;
+	border-radius: 10px;
+	padding: 26px 20px;
+	text-align: center;
+	transition: all 0.2s ease;
+	cursor: pointer;
+}
+
+.zbackup-dropzone:hover,
+.zbackup-dropzone.is-dragover {
+	border-color: #0284c7;
+	background: #f0f9ff;
+}
+
+.zbackup-dropzone .dashicons {
+	font-size: 40px;
+	width: 40px;
+	height: 40px;
+	color: #0284c7;
+	margin-bottom: 8px;
+}
+
+.zbackup-progress-box {
+	margin-top: 16px;
+	padding: 12px;
+	background: #f0f9ff;
+	border: 1px solid #bae6fd;
+	border-radius: 8px;
+}
+
+.zbackup-progress-bar {
+	height: 10px;
+	background: #e0f2fe;
+	border-radius: 99px;
+	overflow: hidden;
+}
+
+.zbackup-progress-fill {
+	height: 100%;
+	background: linear-gradient(90deg, #0284c7, #38bdf8);
+	transition: width 0.25s ease;
+}
+
+.zbackup-progress-box[hidden],
+.zbackup-notice[hidden] {
+	display: none;
+}
+
+.zbackup-progress-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: baseline;
+	gap: 12px;
+	margin-bottom: 8px;
+}
+
+.zbackup-progress-text {
+	font-size: 12.5px;
+	font-weight: 600;
+	color: #0369a1;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.zbackup-progress-percent {
+	font-size: 15px;
+	font-weight: 700;
+	color: #0369a1;
+	font-variant-numeric: tabular-nums;
+	flex: none;
+}
+
+.zbackup-table-wrap {
+	overflow-x: auto;
+}
+
+.zbackup-table th,
+.zbackup-table td {
+	vertical-align: middle;
+}
+
+.zbackup-table .column-format,
+.zbackup-table .column-size,
+.zbackup-table .column-hash,
+.zbackup-table .column-date {
+	white-space: nowrap;
+}
+
+.zbackup-table .column-file {
+	min-width: 240px;
+	word-break: break-all;
+}
+
+.zbackup-table .column-actions {
+	min-width: 260px;
+}
+
+.zbackup-empty {
+	text-align: center;
+	padding: 24px !important;
+}
+
+.zbackup-table-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	flex-wrap: wrap;
+	margin-bottom: 14px;
+}
+
+.zbackup-tag {
+	display: inline-block;
+	padding: 3px 9px;
+	border-radius: 6px;
+	font-size: 11.5px;
+	font-weight: 600;
+}
+
+.zbackup-tag-zip {
+	background: #dcfce7;
+	color: #166534;
+}
+
+.zbackup-tag-zbak,
+.zbackup-tag-wpress {
+	background: #dbeafe;
+	color: #1e40af;
+}
+
+.zbackup-actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.zbackup-notice {
+	padding: 12px 16px;
+	border-radius: 8px;
+	margin-bottom: 16px;
+	font-weight: 500;
+}
+
+.zbackup-notice.is-success {
+	background: #dcfce7;
+	color: #14532d;
+	border: 1px solid #86efac;
+}
+
+.zbackup-notice.is-error {
+	background: #fee2e2;
+	color: #7f1d1d;
+	border: 1px solid #fca5a5;
+}
