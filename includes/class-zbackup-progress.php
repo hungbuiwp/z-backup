@@ -53,6 +53,13 @@ class ZBackup_Progress {
 	private static $last_write = 0;
 
 	/**
+	 * Whether the shutdown handler has been registered.
+	 *
+	 * @var bool
+	 */
+	private static $shutdown_registered = false;
+
+	/**
 	 * Validates a job id.
 	 *
 	 * @param string $job Job id.
@@ -60,7 +67,7 @@ class ZBackup_Progress {
 	 */
 	public static function sanitize_job( $job ) {
 		$job = strtolower( (string) $job );
-		return preg_match( '/^[a-z0-9]{8,32}$/', $job ) ? $job : '';
+		return preg_match( '/^[a-z0-9]{16,32}$/', $job ) ? $job : '';
 	}
 
 	/**
@@ -85,6 +92,24 @@ class ZBackup_Progress {
 		self::$last_write = 0;
 		self::cleanup();
 		self::write( __( 'Starting...', 'z-backup' ), true );
+
+		if ( ! self::$shutdown_registered ) {
+			self::$shutdown_registered = true;
+			register_shutdown_function( array( __CLASS__, 'on_shutdown' ) );
+		}
+	}
+
+	/**
+	 * Records fatal PHP errors into the active job's progress file so the UI never hangs forever.
+	 */
+	public static function on_shutdown() {
+		if ( '' === self::$job ) {
+			return;
+		}
+		$err = error_get_last();
+		if ( is_array( $err ) && in_array( (int) $err['type'], array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_USER_ERROR ), true ) ) {
+			self::fail( sprintf( 'PHP Fatal Error: %s (%s:%d)', $err['message'], basename( (string) $err['file'] ), (int) $err['line'] ) );
+		}
 	}
 
 	/**
@@ -122,11 +147,12 @@ class ZBackup_Progress {
 	/**
 	 * Marks the job as finished.
 	 *
-	 * @param string $label Final label.
+	 * @param string     $label  Final label.
+	 * @param array|null $result Optional job result payload for polling fallback.
 	 */
-	public static function finish( $label ) {
+	public static function finish( $label, $result = null ) {
 		self::$percent = 100;
-		self::write( $label, true, 'done' );
+		self::write( $label, true, 'done', $result );
 		self::$job = '';
 	}
 
@@ -143,29 +169,32 @@ class ZBackup_Progress {
 	/**
 	 * Writes the progress file (at most twice per second unless forced).
 	 *
-	 * @param string $label  Label.
-	 * @param bool   $force  Ignore throttling.
-	 * @param string $status running|done|error.
+	 * @param string     $label  Label.
+	 * @param bool       $force  Ignore throttling.
+	 * @param string     $status running|done|error.
+	 * @param array|null $result Optional result payload.
 	 */
-	private static function write( $label, $force, $status = 'running' ) {
+	private static function write( $label, $force, $status = 'running', $result = null ) {
 		if ( '' === self::$job ) {
 			return;
 		}
 		$now = microtime( true );
-		if ( ! $force && ( $now - self::$last_write ) < 0.5 ) {
+		if ( ! $force && ( $now - self::$last_write ) < 0.35 ) {
 			return;
 		}
 		self::$last_write = $now;
+		$payload          = array(
+			'percent' => round( self::$percent, 1 ),
+			'label'   => $label,
+			'status'  => $status,
+			'time'    => time(),
+		);
+		if ( null !== $result ) {
+			$payload['result'] = $result;
+		}
 		ZBackup_File::put_contents(
 			self::path( self::$job ),
-			wp_json_encode(
-				array(
-					'percent' => round( self::$percent, 1 ),
-					'label'   => $label,
-					'status'  => $status,
-					'time'    => time(),
-				)
-			)
+			wp_json_encode( $payload )
 		);
 	}
 

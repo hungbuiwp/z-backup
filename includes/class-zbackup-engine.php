@@ -63,20 +63,31 @@ class ZBackup_Engine {
 	private static $reserved_column_prefixes = array( 'wp_force_deactivated_plugins', 'wp_page_for_privacy_policy', 'wp_rocket_settings', 'wp_rocket_dismiss_imagify_notice', 'wp_rocket_no_licence', 'wp_rocket_rocketcdn_old_url', 'wp_rocket_hide_deactivation_form' );
 
 	/**
+	 * Cached storage directory path so it never changes mid-restore when wp_options is replaced.
+	 *
+	 * @var string
+	 */
+	private static $storage_dir = '';
+
+	/**
 	 * Returns (and protects) the backup storage directory.
 	 *
 	 * @return string
 	 */
 	public static function get_storage_dir() {
-		$upload_dir = wp_upload_dir();
-		$dir        = trailingslashit( $upload_dir['basedir'] ) . 'z-backups';
+		if ( '' !== self::$storage_dir && is_dir( self::$storage_dir ) ) {
+			return self::$storage_dir;
+		}
+
+		$dir = self::normalize_path( WP_CONTENT_DIR ) . '/uploads/z-backups';
 		if ( ! is_dir( $dir ) ) {
 			wp_mkdir_p( $dir );
 		}
+		self::$storage_dir = $dir;
 
 		// Deny direct HTTP access (Apache). Downloads go through an authenticated AJAX endpoint.
 		$htaccess = $dir . '/.htaccess';
-		if ( false === strpos( ZBackup_File::get_contents( $htaccess ), '# ZBACKUP-DENY' ) ) {
+		if ( ! is_file( $htaccess ) || false === strpos( ZBackup_File::get_contents( $htaccess ), '# ZBACKUP-DENY' ) ) {
 			ZBackup_File::put_contents(
 				$htaccess,
 				"# ZBACKUP-DENY\nOptions -Indexes\n<IfModule mod_authz_core.c>\nRequire all denied\n</IfModule>\n<IfModule !mod_authz_core.c>\nOrder allow,deny\nDeny from all\n</IfModule>\n"
@@ -118,14 +129,62 @@ class ZBackup_Engine {
 	}
 
 	/**
-	 * Raises time and memory limits for long-running operations.
+	 * Raises PHP time, memory, session, and error-reporting limits for long-running operations across all servers.
 	 */
 	public static function boost_environment() {
-		ignore_user_abort( true );
-		if ( function_exists( 'set_time_limit' ) ) {
-			set_time_limit( 0 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- Backups and restores can take longer than max_execution_time.
+		// Release any PHP session lock immediately so concurrent AJAX progress/chunk requests never deadlock.
+		if ( function_exists( 'session_status' ) && PHP_SESSION_ACTIVE === session_status() ) {
+			@session_write_close(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		} elseif ( function_exists( 'session_id' ) && '' !== (string) session_id() ) {
+			@session_write_close(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
 		}
+
+		// Prevent PHP 8.1+ mysqli_sql_exception from crashing the process on non-fatal SQL errors.
+		if ( function_exists( 'mysqli_report' ) && defined( 'MYSQLI_REPORT_OFF' ) ) {
+			@mysqli_report( MYSQLI_REPORT_OFF ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+
+		@ignore_user_abort( true ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		if ( function_exists( 'set_time_limit' ) ) {
+			@set_time_limit( 0 ); // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.NoSilencedErrors.Discouraged -- Backups and restores can take longer than max_execution_time.
+		}
+
+		// phpcs:disable Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.IniSet.Risky, WordPress.PHP.IniSet.memory_limit_Disallowed, WordPress.PHP.NoSilencedErrors.Discouraged
+		@ini_set( 'max_execution_time', '0' );
+		@ini_set( 'max_input_time', '-1' );
+		@ini_set( 'max_input_vars', '100000' );
+		@ini_set( 'pcre.backtrack_limit', '10000000' );
+		@ini_set( 'pcre.recursion_limit', '10000000' );
+		@ini_set( 'zlib.output_compression', 'Off' );
+		@ini_set( 'output_buffering', 'Off' );
+
+		if ( function_exists( 'wp_doing_ajax' ) && wp_doing_ajax() ) {
+			@ini_set( 'display_errors', '0' );
+		}
+
 		wp_raise_memory_limit( 'admin' );
+		foreach ( array( '-1', '4096M', '2048M', '1024M', '512M' ) as $mem_limit ) {
+			if ( false !== @ini_set( 'memory_limit', $mem_limit ) ) {
+				break;
+			}
+		}
+		// phpcs:enable
+	}
+
+	/**
+	 * Raises MySQL / MariaDB session timeouts and packet limits so large dumps never disconnect.
+	 */
+	public static function boost_database_session() {
+		global $wpdb;
+		$prev = $wpdb->suppress_errors( true );
+		$wpdb->query( 'SET SESSION wait_timeout = 28800' );
+		$wpdb->query( 'SET SESSION interactive_timeout = 28800' );
+		$wpdb->query( 'SET SESSION net_read_timeout = 3600' );
+		$wpdb->query( 'SET SESSION net_write_timeout = 3600' );
+		$wpdb->query( 'SET SESSION innodb_lock_wait_timeout = 600' );
+		$wpdb->query( 'SET SESSION SQL_BIG_SELECTS = 1' );
+		$wpdb->query( 'SET GLOBAL max_allowed_packet = 1073741824' );
+		$wpdb->suppress_errors( $prev );
 	}
 
 	/**
@@ -266,6 +325,7 @@ class ZBackup_Engine {
 	public static function export_database( $sql_file_path, $options = array() ) {
 		global $wpdb;
 		self::boost_environment();
+		self::boost_database_session();
 
 		$fp = ZBackup_File::open( $sql_file_path, 'wb' );
 		if ( ! $fp ) {
@@ -571,7 +631,7 @@ class ZBackup_Engine {
 				if ( 0 === strpos( $full_path, $wp_content ) ) {
 					continue;
 				}
-				if ( 'wp-config.php' === basename( $full_path ) || 0 === strpos( $full_path, $abspath . '/.git' ) ) {
+				if ( self::is_protected_root_file( basename( $full_path ) ) || 0 === strpos( $full_path, $abspath . '/.git' ) ) {
 					continue;
 				}
 				if ( $item->isFile() && $item->isReadable() ) {
@@ -650,7 +710,7 @@ class ZBackup_Engine {
 				self::build_stream_archive( $storage_dir . '/' . $stream_filename, $tmp_sql, $manifest, $files, 'zbak' === $ext );
 				$created_files[] = $stream_filename;
 			}
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
 			foreach ( $created_files as $name ) {
 				wp_delete_file( $storage_dir . '/' . $name );
 			}
@@ -995,20 +1055,12 @@ class ZBackup_Engine {
 			self::restore_theme( $manifest );
 			self::restore_active_plugins( $manifest );
 
-			if ( $keep_user ) {
-				$restored_id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT ID FROM %i WHERE user_login = %s LIMIT 1', $wpdb->users, $keep_user->user_login ) );
-				if ( $restored_id ) {
-					$wpdb->update( $wpdb->users, array( 'user_pass' => $keep_user->user_pass ), array( 'ID' => $restored_id ) );
-					clean_user_cache( $restored_id );
-					// Keep the current login session so the user is not logged out after the restore.
-					if ( ! empty( $keep_sessions ) && is_array( $keep_sessions ) ) {
-						update_user_meta( $restored_id, 'session_tokens', $keep_sessions );
-					}
-				}
-			}
+		if ( $keep_user ) {
+			self::restore_admin_user( $keep_user, $keep_sessions, $target_prefix );
+		}
 
-			wp_cache_flush();
-			flush_rewrite_rules( false );
+		wp_cache_flush();
+		flush_rewrite_rules( false );
 		} finally {
 			self::cleanup_dir( $work_dir );
 		}
@@ -1024,6 +1076,57 @@ class ZBackup_Engine {
 			'source_siteurl' => isset( $manifest['siteurl'] ) ? $manifest['siteurl'] : ( isset( $manifest['SiteURL'] ) ? $manifest['SiteURL'] : '' ),
 			'target_siteurl' => $target_siteurl,
 		);
+	}
+
+	/**
+	 * Restores (or creates) the preserved administrator account and its active login sessions.
+	 *
+	 * @param WP_User $keep_user     User captured before restore.
+	 * @param mixed   $keep_sessions Session tokens meta value.
+	 * @param string  $target_prefix Table prefix.
+	 */
+	private static function restore_admin_user( $keep_user, $keep_sessions, $target_prefix ) {
+		global $wpdb;
+		if ( ! $keep_user || empty( $keep_user->user_login ) ) {
+			return;
+		}
+
+		$restored_id = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT ID FROM %i WHERE user_login = %s LIMIT 1', $wpdb->users, $keep_user->user_login ) );
+		if ( $restored_id ) {
+			$wpdb->update(
+				$wpdb->users,
+				array(
+					'user_pass'   => $keep_user->user_pass,
+					'user_status' => 0,
+				),
+				array( 'ID' => $restored_id )
+			);
+		} else {
+			$wpdb->insert(
+				$wpdb->users,
+				array(
+					'user_login'          => $keep_user->user_login,
+					'user_pass'           => $keep_user->user_pass,
+					'user_nicename'       => $keep_user->user_nicename ? $keep_user->user_nicename : sanitize_title( $keep_user->user_login ),
+					'user_email'          => $keep_user->user_email ? $keep_user->user_email : 'admin@localhost.local',
+					'user_url'            => (string) $keep_user->user_url,
+					'user_registered'     => $keep_user->user_registered ? $keep_user->user_registered : gmdate( 'Y-m-d H:i:s' ),
+					'user_activation_key' => '',
+					'user_status'         => 0,
+					'display_name'        => $keep_user->display_name ? $keep_user->display_name : $keep_user->user_login,
+				)
+			);
+			$restored_id = (int) $wpdb->insert_id;
+		}
+
+		if ( $restored_id > 0 ) {
+			clean_user_cache( $restored_id );
+			update_user_meta( $restored_id, $target_prefix . 'capabilities', array( 'administrator' => true ) );
+			update_user_meta( $restored_id, $target_prefix . 'user_level', 10 );
+			if ( ! empty( $keep_sessions ) && is_array( $keep_sessions ) ) {
+				update_user_meta( $restored_id, 'session_tokens', $keep_sessions );
+			}
+		}
 	}
 
 	/**
@@ -1075,12 +1178,56 @@ class ZBackup_Engine {
 
 		$valid = array();
 		foreach ( array_unique( $active ) as $plugin ) {
-			if ( is_string( $plugin ) && 0 === validate_file( $plugin ) && is_file( WP_PLUGIN_DIR . '/' . $plugin ) ) {
+			if ( ! is_string( $plugin ) || 0 !== validate_file( $plugin ) ) {
+				continue;
+			}
+			$plugin_file = WP_PLUGIN_DIR . '/' . $plugin;
+			if ( is_file( $plugin_file ) && self::is_plugin_compatible_with_env( $plugin_file ) ) {
 				$valid[] = $plugin;
 			}
 		}
 		sort( $valid );
 		self::upsert_option( 'active_plugins', serialize( $valid ) );
+	}
+
+	/**
+	 * Checks whether a plugin (and its main files) requires ionCube or SourceGuardian when the PHP extension is absent.
+	 *
+	 * @param string $plugin_file Absolute path to the main plugin file.
+	 * @return bool
+	 */
+	private static function is_plugin_compatible_with_env( $plugin_file ) {
+		$has_ioncube        = extension_loaded( 'ionCube Loader' );
+		$has_sourceguardian = extension_loaded( 'SourceGuardian' );
+		if ( $has_ioncube && $has_sourceguardian ) {
+			return true;
+		}
+
+		$files_to_check = array( $plugin_file );
+		$plugin_dir     = dirname( $plugin_file );
+		if ( is_dir( $plugin_dir ) && self::normalize_path( $plugin_dir ) !== self::normalize_path( WP_PLUGIN_DIR ) ) {
+			foreach ( (array) glob( $plugin_dir . '/*.php' ) as $f ) {
+				$files_to_check[] = $f;
+			}
+		}
+
+		foreach ( array_unique( $files_to_check ) as $file ) {
+			$fp = ZBackup_File::open( $file, 'rb' );
+			if ( ! $fp ) {
+				continue;
+			}
+			$head = (string) ZBackup_File::read( $fp, 2048 );
+			ZBackup_File::close( $fp );
+
+			if ( ! $has_ioncube && ( false !== strpos( $head, 'ionCube Loader' ) || false !== strpos( $head, 'ioncube_loader_' ) ) ) {
+				return false;
+			}
+			if ( ! $has_sourceguardian && false !== strpos( $head, 'sg_load(' ) ) {
+				return false;
+			}
+		}
+
+		return true;
 	}
 
 	/**
@@ -1120,14 +1267,15 @@ class ZBackup_Engine {
 
 	/**
 	 * Destination for an archive entry, or '' when the entry must be skipped.
+	 * Uses case-insensitive comparison so Windows/macOS filesystems cannot be bypassed.
 	 *
 	 * @param string $dest_path Absolute destination path.
 	 * @return bool
 	 */
 	private static function is_protected_destination( $dest_path ) {
-		$dest = self::normalize_path( $dest_path );
+		$dest = strtolower( self::normalize_path( $dest_path ) );
 		foreach ( array( self::get_storage_dir(), ZBACKUP_DIR, WP_CONTENT_DIR . '/ai1wm-backups' ) as $protected ) {
-			$protected = self::normalize_path( $protected );
+			$protected = strtolower( self::normalize_path( $protected ) );
 			if ( $dest === $protected || 0 === strpos( $dest, $protected . '/' ) ) {
 				return true;
 			}
@@ -1136,14 +1284,28 @@ class ZBackup_Engine {
 	}
 
 	/**
-	 * Whether a relative archive path is safe (no traversal, not absolute).
+	 * Whether a root filename is a server/environment config file that must not be overwritten.
+	 *
+	 * @param string $filename Basename of the file.
+	 * @return bool
+	 */
+	private static function is_protected_root_file( $filename ) {
+		return in_array(
+			strtolower( (string) $filename ),
+			array( 'wp-config.php', '.htaccess', '.user.ini', 'php.ini', 'web.config' ),
+			true
+		);
+	}
+
+	/**
+	 * Whether a relative archive path is safe (no traversal segments, not absolute).
 	 *
 	 * @param string $path Relative path.
 	 * @return bool
 	 */
 	private static function is_safe_relative_path( $path ) {
 		$path = str_replace( '\\', '/', $path );
-		return '' !== $path && false === strpos( $path, '..' ) && '/' !== $path[0] && ! preg_match( '#^[a-zA-Z]:#', $path ) && false === strpos( $path, "\0" );
+		return '' !== $path && ! preg_match( '#(^|/)\.\.(/|$)#', $path ) && '/' !== $path[0] && ! preg_match( '#^[a-zA-Z]:#', $path ) && false === strpos( $path, "\0" );
 	}
 
 	/**
@@ -1195,13 +1357,16 @@ class ZBackup_Engine {
 				continue;
 			}
 
-			if ( 'wp-config.php' === basename( $entry_name ) ) {
+			if ( 'wp-config.php' === strtolower( basename( $entry_name ) ) ) {
 				continue;
 			}
 
 			if ( 0 === strpos( $entry_name, 'wp-content/' ) ) {
 				$dest_path = $wp_content . '/' . substr( $entry_name, strlen( 'wp-content/' ) );
 			} else {
+				if ( false === strpos( $entry_name, '/' ) && self::is_protected_root_file( $entry_name ) ) {
+					continue;
+				}
 				$dest_path = $abspath . '/' . $entry_name;
 			}
 
@@ -1297,12 +1462,12 @@ class ZBackup_Engine {
 
 				$name   = self::read_field( substr( $header, 0, 255 ) );
 				$size   = (int) self::read_field( substr( $header, 255, 14 ) );
-
-				// Position of the next header, used for progress only.
-				$position += self::HEADER_SIZE + $size;
-				ZBackup_Progress::update( $position, $archive_size );
 				$mtime  = (int) self::read_field( substr( $header, 269, 12 ) );
 				$prefix = self::normalize_path( self::read_field( substr( $header, 281, 4088 ) ) );
+
+				$entry_start = $position;
+				$position   += self::HEADER_SIZE + $size;
+				ZBackup_Progress::update( $entry_start + self::HEADER_SIZE, $archive_size );
 
 				// EOF block (v1 or v2) has an empty name.
 				if ( '' === $name ) {
@@ -1312,8 +1477,15 @@ class ZBackup_Engine {
 					$prefix = '.';
 				}
 
-				if ( ! self::is_safe_relative_path( $name ) || false !== strpos( $name, '/' ) || ( '.' !== $prefix && ! self::is_safe_relative_path( $prefix ) ) ) {
+				if ( ! self::is_safe_relative_path( $name ) || false !== strpos( $name, '/' ) || false !== strpos( $name, '\\' ) || ( '.' !== $prefix && ! self::is_safe_relative_path( $prefix ) ) ) {
 					ZBackup_File::skip( $fp, $size );
+					ZBackup_Progress::update( $position, $archive_size );
+					continue;
+				}
+
+				if ( 'wp-config.php' === strtolower( $name ) ) {
+					ZBackup_File::skip( $fp, $size );
+					ZBackup_Progress::update( $position, $archive_size );
 					continue;
 				}
 
@@ -1322,12 +1494,14 @@ class ZBackup_Engine {
 					if ( is_array( $decoded ) ) {
 						$manifest = array_merge( $manifest, $decoded );
 					}
+					ZBackup_Progress::update( $position, $archive_size );
 					continue;
 				}
 
 				if ( '.' === $prefix && 'database.sql' === $name ) {
 					$sql_file = $work_dir . '/database.sql';
-					self::extract_stream_entry( $fp, $size, $sql_file );
+					self::extract_stream_entry( $fp, $size, $sql_file, $entry_start + self::HEADER_SIZE, $archive_size );
+					ZBackup_Progress::update( $position, $archive_size );
 					continue;
 				}
 
@@ -1342,8 +1516,9 @@ class ZBackup_Engine {
 				}
 
 				if ( null !== $root_rel ) {
-					if ( 'wp-config.php' === $name && '' === $root_rel ) {
+					if ( '' === $root_rel && self::is_protected_root_file( $name ) ) {
 						ZBackup_File::skip( $fp, $size );
+						ZBackup_Progress::update( $position, $archive_size );
 						continue;
 					}
 					$dest_path = $abspath . '/' . ( '' === $root_rel ? '' : $root_rel . '/' ) . $name;
@@ -1357,16 +1532,18 @@ class ZBackup_Engine {
 
 				if ( self::is_protected_destination( $dest_path ) ) {
 					ZBackup_File::skip( $fp, $size );
+					ZBackup_Progress::update( $position, $archive_size );
 					continue;
 				}
 
 				wp_mkdir_p( dirname( $dest_path ) );
-				if ( self::extract_stream_entry( $fp, $size, $dest_path ) ) {
+				if ( self::extract_stream_entry( $fp, $size, $dest_path, $entry_start + self::HEADER_SIZE, $archive_size ) ) {
 					if ( $mtime > 0 ) {
 						ZBackup_File::touch( $dest_path, $mtime );
 					}
 					++$restored_files;
 				}
+				ZBackup_Progress::update( $position, $archive_size );
 			}
 		} finally {
 			ZBackup_File::close( $fp );
@@ -1380,21 +1557,29 @@ class ZBackup_Engine {
 	}
 
 	/**
-	 * Copies exactly $size bytes from the archive to a file.
+	 * Copies exactly $size bytes from the archive to a file, updating progress after each chunk.
 	 *
-	 * @param resource $in_fp     Archive stream.
-	 * @param int      $size      Bytes.
-	 * @param string   $dest_path Destination.
+	 * @param resource $in_fp        Archive stream.
+	 * @param int      $size         Bytes.
+	 * @param string   $dest_path    Destination.
+	 * @param int      $base_offset  Byte offset in archive at the start of this entry's payload.
+	 * @param int      $archive_size Total archive size in bytes.
 	 * @return bool
 	 */
-	private static function extract_stream_entry( $in_fp, $size, $dest_path ) {
+	private static function extract_stream_entry( $in_fp, $size, $dest_path, $base_offset = 0, $archive_size = 0 ) {
 		$out_fp = ZBackup_File::open( $dest_path, 'wb' );
 		if ( ! $out_fp ) {
 			ZBackup_File::skip( $in_fp, $size );
 			return false;
 		}
+		$on_chunk = null;
+		if ( $archive_size > 0 && $size > self::CHUNK_SIZE ) {
+			$on_chunk = function ( $copied ) use ( $base_offset, $archive_size ) {
+				ZBackup_Progress::update( $base_offset + $copied, $archive_size );
+			};
+		}
 		try {
-			$copied = ZBackup_File::copy_stream( $in_fp, $out_fp, $size, self::CHUNK_SIZE );
+			$copied = ZBackup_File::copy_stream( $in_fp, $out_fp, $size, self::CHUNK_SIZE, $on_chunk );
 		} finally {
 			ZBackup_File::close( $out_fp );
 		}
@@ -1449,10 +1634,21 @@ class ZBackup_Engine {
 	public static function import_database( $sql_file, $source_prefix, $target_prefix, $manifest, $target_siteurl, $target_home, $target_abspath ) {
 		global $wpdb;
 		self::boost_environment();
+		self::boost_database_session();
 
 		$fp = ZBackup_File::open( $sql_file, 'rb' );
 		if ( ! $fp ) {
 			throw new Exception( esc_html__( 'Could not open the SQL file for restore.', 'z-backup' ) );
+		}
+
+		// Preserve DB-stored auth/nonce salts if present so active admin sessions are not invalidated mid-restore.
+		$preserved_salts = array();
+		$salt_keys       = array( 'auth_key', 'auth_salt', 'logged_in_key', 'logged_in_salt', 'nonce_key', 'nonce_salt', 'secure_auth_key', 'secure_auth_salt' );
+		foreach ( $salt_keys as $salt_key ) {
+			$val = self::get_raw_option( $salt_key );
+			if ( '' !== $val ) {
+				$preserved_salts[ $salt_key ] = $val;
+			}
 		}
 
 		// No prefix in the manifest: detect it from the first CREATE TABLE ...options statement.
@@ -1524,12 +1720,30 @@ class ZBackup_Engine {
 			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Statements come from the backup's own database dump.
 			$result = $wpdb->query( $query );
 
-			// MySQL 8 collations (utf8mb4_0900_*) do not exist on MariaDB / older MySQL: retry with a compatible one.
-			if ( false === $result && false !== stripos( $wpdb->last_error, 'collation' ) ) {
+			// Reconnect automatically if a huge query caused MySQL to drop the connection.
+			if ( false === $result && method_exists( $wpdb, 'check_connection' ) && ( false !== stripos( $wpdb->last_error, 'gone away' ) || false !== stripos( $wpdb->last_error, 'lost connection' ) ) ) {
+				if ( $wpdb->check_connection( false ) ) {
+					self::boost_database_session();
+					$wpdb->query( 'SET NAMES utf8mb4' );
+					$wpdb->query( 'SET FOREIGN_KEY_CHECKS = 0' );
+					$wpdb->query( "SET SQL_MODE = 'NO_AUTO_VALUE_ON_ZERO'" );
+					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter
+					$result = $wpdb->query( $query );
+				}
+			}
+
+			// MySQL 8 collations (utf8mb4_0900_*) or server-specific table options may fail on MariaDB / older MySQL: normalize and retry.
+			if ( false === $result ) {
 				$fixed = preg_replace( '/utf8mb4_0900_\w+/i', 'utf8mb4_unicode_520_ci', $query );
 				$fixed = preg_replace( '/utf8_0900_\w+/i', 'utf8_unicode_520_ci', $fixed );
+				if ( preg_match( '/^CREATE TABLE/i', $fixed ) ) {
+					$fixed = preg_replace( '/\bROW_FORMAT\s*=\s*\w+/i', '', $fixed );
+					$fixed = preg_replace( '/\b(?:DATA|INDEX)\s+DIRECTORY\s*=\s*\'[^\']*\'/i', '', $fixed );
+					$fixed = preg_replace( '/\bTABLESPACE\s*=?\s*`?[^`\s;]+`?/i', '', $fixed );
+					$fixed = preg_replace( '/\bENCRYPTION\s*=\s*\'[^\']*\'/i', '', $fixed );
+				}
 				if ( $fixed !== $query ) {
-					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Same dump statement with the collation swapped.
+					// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- Same dump statement with incompatible clauses normalized.
 					$result = $wpdb->query( $fixed );
 				}
 			}
@@ -1553,6 +1767,10 @@ class ZBackup_Engine {
 		ZBackup_File::close( $fp );
 		$wpdb->query( 'SET FOREIGN_KEY_CHECKS = 1' );
 		$wpdb->suppress_errors( $prev_suppress );
+
+		foreach ( $preserved_salts as $salt_key => $salt_val ) {
+			self::upsert_option( $salt_key, $salt_val );
+		}
 
 		if ( '' !== $fatal_error ) {
 			/* translators: 1: number of statements executed, 2: MySQL error. */
@@ -1610,6 +1828,13 @@ class ZBackup_Engine {
 
 		self::upsert_option( 'siteurl', $target_siteurl );
 		self::upsert_option( 'home', $target_home );
+
+		// Clear foreign hardcoded upload_path (e.g. /home/user/public_html/wp-content/uploads from cPanel) if that directory does not exist on this server.
+		$imported_upload_path = trim( self::get_raw_option( 'upload_path' ) );
+		if ( '' !== $imported_upload_path && 'wp-content/uploads' !== $imported_upload_path && ! is_dir( $imported_upload_path ) ) {
+			self::upsert_option( 'upload_path', '' );
+			self::upsert_option( 'upload_url_path', '' );
+		}
 
 		// Prefix changed and the dump used real prefixes: rename prefixed option / user meta keys.
 		// (SERVMASK_PREFIX_ dumps were already converted during import; doing it again would double the prefix.)
@@ -1825,12 +2050,96 @@ class ZBackup_Engine {
 	}
 
 	/**
+	 * Fast header check (< 2 ms) used right after chunked upload completes so multi-GB files
+	 * do not have to be read twice before restore starts.
+	 *
+	 * @param string $archive_path Archive.
+	 * @return array
+	 */
+	public static function quick_check_backup( $archive_path ) {
+		if ( ! is_file( $archive_path ) || ! is_readable( $archive_path ) ) {
+			return array(
+				'valid'   => false,
+				'message' => __( 'The file does not exist or cannot be read.', 'z-backup' ),
+			);
+		}
+		$ext  = strtolower( pathinfo( $archive_path, PATHINFO_EXTENSION ) );
+		$size = (int) filesize( $archive_path );
+
+		if ( 'zip' === $ext ) {
+			if ( $size < 22 ) {
+				return array(
+					'valid'   => false,
+					'message' => __( 'The file is too small to be a valid ZIP archive.', 'z-backup' ),
+				);
+			}
+			$fp = ZBackup_File::open( $archive_path, 'rb' );
+			if ( ! $fp ) {
+				return array(
+					'valid'   => false,
+					'message' => __( 'Could not open the file for checking.', 'z-backup' ),
+				);
+			}
+			$magic = (string) ZBackup_File::read( $fp, 4 );
+			ZBackup_File::close( $fp );
+			if ( "PK\x03\x04" !== $magic && "PK\x05\x06" !== $magic ) {
+				return array(
+					'valid'   => false,
+					'message' => __( 'Invalid ZIP file header.', 'z-backup' ),
+				);
+			}
+			return array(
+				'valid'      => true,
+				'format'     => self::format_label( 'zip' ),
+				'size_human' => size_format( $size, 2 ),
+				'message'    => __( 'ZIP header verified.', 'z-backup' ),
+			);
+		}
+
+		if ( 'zbak' === $ext || 'wpress' === $ext ) {
+			if ( $size < self::HEADER_SIZE * 2 ) {
+				return array(
+					'valid'   => false,
+					'message' => __( 'The file is too small to be a valid stream archive.', 'z-backup' ),
+				);
+			}
+			$fp = ZBackup_File::open( $archive_path, 'rb' );
+			if ( ! $fp ) {
+				return array(
+					'valid'   => false,
+					'message' => __( 'Could not open the file for checking.', 'z-backup' ),
+				);
+			}
+			$header = (string) ZBackup_File::read( $fp, self::HEADER_SIZE );
+			ZBackup_File::close( $fp );
+			if ( strlen( $header ) < self::HEADER_SIZE || '' === self::read_field( substr( $header, 0, 255 ) ) ) {
+				return array(
+					'valid'   => false,
+					'message' => __( 'Invalid stream archive header.', 'z-backup' ),
+				);
+			}
+			return array(
+				'valid'      => true,
+				'format'     => self::format_label( $ext ),
+				'size_human' => size_format( $size, 2 ),
+				'message'    => __( 'Stream archive header verified.', 'z-backup' ),
+			);
+		}
+
+		return array(
+			'valid'   => false,
+			'message' => __( 'Unsupported file type.', 'z-backup' ),
+		);
+	}
+
+	/**
 	 * Checks the integrity of a backup file.
 	 *
 	 * @param string $archive_path Archive.
 	 * @return array
 	 */
 	public static function verify_backup( $archive_path ) {
+		self::boost_environment();
 		if ( ! is_file( $archive_path ) || ! is_readable( $archive_path ) ) {
 			return array(
 				'valid'   => false,

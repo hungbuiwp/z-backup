@@ -24,14 +24,25 @@ if ( ! defined( 'ABSPATH' ) ) {
 class ZBackup_File {
 
 	/**
-	 * Opens a file stream.
+	 * Opens a file stream (with automatic retry for transient Windows/AV locks on write modes).
 	 *
 	 * @param string $path File path.
 	 * @param string $mode fopen() mode.
 	 * @return resource|false
 	 */
 	public static function open( $path, $mode ) {
-		return @fopen( $path, $mode ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is reported by the caller.
+		$is_write = ( false !== strpos( $mode, 'w' ) || false !== strpos( $mode, 'a' ) || false !== strpos( $mode, 'c' ) || false !== strpos( $mode, '+' ) );
+		$attempts = $is_write ? 5 : 2;
+		for ( $i = 0; $i < $attempts; $i++ ) {
+			$handle = @fopen( $path, $mode ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is reported by the caller.
+			if ( false !== $handle ) {
+				return $handle;
+			}
+			if ( $i + 1 < $attempts ) {
+				usleep( 40000 );
+			}
+		}
+		return false;
 	}
 
 	/**
@@ -64,6 +75,27 @@ class ZBackup_File {
 	 */
 	public static function write( $handle, $data ) {
 		return fwrite( $handle, $data );
+	}
+
+	/**
+	 * Writes all bytes of $data to a stream, looping on partial writes.
+	 *
+	 * @param resource $handle Stream.
+	 * @param string   $data   Data.
+	 * @return int Total bytes written.
+	 * @throws Exception When the stream cannot be written.
+	 */
+	public static function write_all( $handle, $data ) {
+		$total = strlen( $data );
+		$sent  = 0;
+		while ( $sent < $total ) {
+			$written = fwrite( $handle, substr( $data, $sent ) );
+			if ( false === $written || 0 === $written ) {
+				throw new Exception( esc_html__( 'Could not write to the destination file (is the disk full?).', 'z-backup' ) );
+			}
+			$sent += $written;
+		}
+		return $sent;
 	}
 
 	/**
@@ -109,13 +141,20 @@ class ZBackup_File {
 	}
 
 	/**
-	 * Writes a small file in one go.
+	 * Writes a small file in one go (with retry if locked by concurrent reader/AV).
 	 *
 	 * @param string $path File path.
 	 * @param string $data Contents.
 	 * @return int|false
 	 */
 	public static function put_contents( $path, $data ) {
+		for ( $i = 0; $i < 4; $i++ ) {
+			$written = @file_put_contents( $path, $data, LOCK_EX ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is reported by the caller.
+			if ( false !== $written ) {
+				return $written;
+			}
+			usleep( 25000 );
+		}
 		return @file_put_contents( $path, $data ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Failure is reported by the caller.
 	}
 
@@ -126,11 +165,18 @@ class ZBackup_File {
 	 * @return string Empty string on failure.
 	 */
 	public static function get_contents( $path ) {
+		clearstatcache( true, $path );
 		if ( ! is_file( $path ) || ! is_readable( $path ) ) {
 			return '';
 		}
-		$data = file_get_contents( $path );
-		return false === $data ? '' : $data;
+		for ( $i = 0; $i < 3; $i++ ) {
+			$data = @file_get_contents( $path ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- Retried on transient lock.
+			if ( false !== $data && '' !== $data ) {
+				return $data;
+			}
+			usleep( 20000 );
+		}
+		return '';
 	}
 
 	/**
@@ -181,17 +227,21 @@ class ZBackup_File {
 	/**
 	 * Copies bytes from one stream to another.
 	 *
-	 * @param resource $in     Source stream.
-	 * @param resource $out    Destination stream.
-	 * @param int|null $length Exact number of bytes to copy, or null to copy until EOF.
-	 * @param int      $chunk  Chunk size.
+	 * @param resource      $in       Source stream.
+	 * @param resource      $out      Destination stream.
+	 * @param int|null      $length   Exact number of bytes to copy, or null to copy until EOF.
+	 * @param int           $chunk    Chunk size.
+	 * @param callable|null $on_chunk Optional callback receiving total bytes copied so far.
 	 * @return int Bytes copied.
 	 * @throws Exception When the destination cannot be written.
 	 */
-	public static function copy_stream( $in, $out, $length = null, $chunk = 524288 ) {
+	public static function copy_stream( $in, $out, $length = null, $chunk = 524288, $on_chunk = null ) {
 		$copied = 0;
 		while ( ! feof( $in ) && ( null === $length || $copied < $length ) ) {
 			$want = ( null === $length ) ? $chunk : min( $chunk, $length - $copied );
+			if ( $want <= 0 ) {
+				break;
+			}
 			$data = fread( $in, $want );
 			if ( false === $data || '' === $data ) {
 				break;
@@ -200,6 +250,9 @@ class ZBackup_File {
 				throw new Exception( esc_html__( 'Could not write to the destination file (is the disk full?).', 'z-backup' ) );
 			}
 			$copied += strlen( $data );
+			if ( null !== $on_chunk ) {
+				call_user_func( $on_chunk, $copied );
+			}
 		}
 		return $copied;
 	}

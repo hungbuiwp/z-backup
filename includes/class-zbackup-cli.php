@@ -64,7 +64,7 @@ class ZBackup_CLI {
 					'exclude_uploads' => isset( $assoc_args['exclude-uploads'] ),
 				)
 			);
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
 			/* translators: %s: error message. */
 			WP_CLI::error( sprintf( __( 'Backup failed: %s', 'z-backup' ), html_entity_decode( $e->getMessage(), ENT_QUOTES ) ) );
 			return;
@@ -121,7 +121,7 @@ class ZBackup_CLI {
 					'keep_admin_login'       => is_string( $keep ) ? $keep : '',
 				)
 			);
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
 			/* translators: %s: error message. */
 			WP_CLI::error( sprintf( __( 'Restore failed: %s', 'z-backup' ), html_entity_decode( $e->getMessage(), ENT_QUOTES ) ) );
 			return;

@@ -3,7 +3,7 @@
  * Plugin Name:       Z Backup
  * Plugin URI:        https://github.com/hungbuiwp/z-backup
  * Description:       Back up and restore your WordPress site as a .zbak / .wpress stream archive or a standard .zip (database + files), with chunked uploads and serialization-safe URL replacement. Reads and writes .wpress files compatible with All-in-One WP Migration.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.2
  * Requires PHP:      7.4
  * Author:            Hùng Bùi
@@ -20,7 +20,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'ZBACKUP_VERSION', '1.0.0' );
+define( 'ZBACKUP_VERSION', '1.1.0' );
 define( 'ZBACKUP_FILE', __FILE__ );
 define( 'ZBACKUP_DIR', plugin_dir_path( __FILE__ ) );
 define( 'ZBACKUP_URL', plugin_dir_url( __FILE__ ) );
@@ -33,6 +33,20 @@ require_once ZBACKUP_DIR . 'includes/class-zbackup-admin.php';
 
 if ( defined( 'WP_CLI' ) && WP_CLI ) {
 	require_once ZBACKUP_DIR . 'includes/class-zbackup-cli.php';
+}
+
+// Close blocking PHP sessions and suppress HTML error output early on Z Backup AJAX requests.
+// Full resource limit boosting runs after authentication inside each AJAX endpoint.
+// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- Only checks action prefix to close blocking PHP sessions early.
+if ( defined( 'DOING_AJAX' ) && DOING_AJAX && isset( $_REQUEST['action'] ) && 0 === strpos( sanitize_key( wp_unslash( $_REQUEST['action'] ) ), 'zbackup_' ) ) {
+	if ( function_exists( 'session_status' ) && PHP_SESSION_ACTIVE === session_status() ) {
+		@session_write_close(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+	if ( function_exists( 'mysqli_report' ) ) {
+		@mysqli_report( MYSQLI_REPORT_OFF ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+	}
+	// phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged, WordPress.PHP.NoSilencedErrors.Discouraged
+	@ini_set( 'display_errors', '0' );
 }
 
 /**

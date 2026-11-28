@@ -22,6 +22,7 @@ class ZBackup_Admin {
 	public function __construct() {
 		add_action( 'admin_menu', array( $this, 'register_menu' ) );
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
+		add_filter( 'upload_size_limit', array( $this, 'filter_upload_size_limit' ), 9999 );
 
 		add_action( 'wp_ajax_zbackup_create', array( $this, 'ajax_create' ) );
 		add_action( 'wp_ajax_zbackup_restore', array( $this, 'ajax_restore' ) );
@@ -29,7 +30,65 @@ class ZBackup_Admin {
 		add_action( 'wp_ajax_zbackup_delete', array( $this, 'ajax_delete' ) );
 		add_action( 'wp_ajax_zbackup_verify', array( $this, 'ajax_verify' ) );
 		add_action( 'wp_ajax_zbackup_progress', array( $this, 'ajax_progress' ) );
+		add_action( 'wp_ajax_nopriv_zbackup_progress', array( $this, 'ajax_progress' ) );
 		add_action( 'wp_ajax_zbackup_download', array( $this, 'ajax_download' ) );
+	}
+
+	/**
+	 * Raises the reported WordPress upload size limit to 100 GB on Z Backup screens/actions.
+	 *
+	 * @param int $size Current limit in bytes.
+	 * @return int
+	 */
+	public function filter_upload_size_limit( $size ) {
+		// phpcs:disable WordPress.Security.NonceVerification.Recommended
+		$is_zbackup = ( isset( $_REQUEST['page'] ) && 'z-backup' === $_REQUEST['page'] )
+			|| ( isset( $_REQUEST['action'] ) && 0 === strpos( sanitize_key( wp_unslash( $_REQUEST['action'] ) ), 'zbackup_' ) );
+		// phpcs:enable
+		if ( ! $is_zbackup ) {
+			return $size;
+		}
+		return max( (int) $size, 100 * GB_IN_BYTES );
+	}
+
+	/**
+	 * Calculates a safe upload chunk size that stays well below the server's
+	 * upload_max_filesize and post_max_size limits.
+	 *
+	 * @return int Chunk size in bytes.
+	 */
+	public function detect_optimal_chunk_size() {
+		$limits = array();
+		foreach ( array( 'upload_max_filesize', 'post_max_size', 'memory_limit' ) as $ini_key ) {
+			$raw = trim( (string) @ini_get( $ini_key ) ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			if ( '' !== $raw && '-1' !== $raw ) {
+				$bytes = wp_convert_hr_to_bytes( $raw );
+				if ( $bytes > 0 ) {
+					$limits[] = $bytes;
+				}
+			}
+		}
+
+		$default = 2 * MB_IN_BYTES;
+		if ( empty( $limits ) ) {
+			return $default;
+		}
+
+		$min_limit = min( $limits );
+		// Leave 35% headroom for multipart/form-data boundaries, POST fields, or base64 fallback overhead.
+		$safe = (int) floor( $min_limit * 0.65 );
+		// Align down to 64 KB blocks, clamped between 256 KB and 4 MB.
+		$safe = (int) ( floor( $safe / ( 64 * KB_IN_BYTES ) ) * ( 64 * KB_IN_BYTES ) );
+		return max( 256 * KB_IN_BYTES, min( 4 * MB_IN_BYTES, $safe ) );
+	}
+
+	/**
+	 * Discards any stray output buffered by third-party plugins/themes before sending JSON.
+	 */
+	private function clean_output_buffers() {
+		while ( ob_get_level() > 0 ) {
+			@ob_end_clean(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
 	}
 
 	/**
@@ -57,8 +116,11 @@ class ZBackup_Admin {
 			return;
 		}
 
-		wp_enqueue_style( 'zbackup-admin', ZBACKUP_URL . 'assets/admin.css', array(), ZBACKUP_VERSION );
-		wp_enqueue_script( 'zbackup-admin', ZBACKUP_URL . 'assets/admin.js', array( 'jquery' ), ZBACKUP_VERSION, true );
+		$css_ver = is_readable( ZBACKUP_DIR . 'assets/admin.css' ) ? (string) filemtime( ZBACKUP_DIR . 'assets/admin.css' ) : ZBACKUP_VERSION;
+		$js_ver  = is_readable( ZBACKUP_DIR . 'assets/admin.js' ) ? (string) filemtime( ZBACKUP_DIR . 'assets/admin.js' ) : ZBACKUP_VERSION;
+
+		wp_enqueue_style( 'zbackup-admin', ZBACKUP_URL . 'assets/admin.css', array(), $css_ver );
+		wp_enqueue_script( 'zbackup-admin', ZBACKUP_URL . 'assets/admin.js', array( 'jquery' ), $js_ver, true );
 
 		wp_localize_script(
 			'zbackup-admin',
@@ -66,7 +128,7 @@ class ZBackup_Admin {
 			array(
 				'ajax_url'   => admin_url( 'admin-ajax.php' ),
 				'nonce'      => wp_create_nonce( self::NONCE ),
-				'chunk_size' => 2 * MB_IN_BYTES,
+				'chunk_size' => $this->detect_optimal_chunk_size(),
 				'i18n'       => array(
 					'starting'        => __( 'Starting...', 'z-backup' ),
 					/* translators: 1: number of database tables, 2: number of files. */
@@ -130,6 +192,7 @@ class ZBackup_Admin {
 	 */
 	public function ajax_create() {
 		$this->check_request();
+		ZBackup_Engine::boost_environment();
 
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce checked in check_request().
 		$format  = isset( $_POST['format'] ) ? sanitize_key( wp_unslash( $_POST['format'] ) ) : 'zbak';
@@ -145,20 +208,40 @@ class ZBackup_Admin {
 		ZBackup_Progress::start( $this->request_job() );
 		try {
 			$result = ZBackup_Engine::create_backup( $options );
-			ZBackup_Progress::finish( __( 'Backup complete.', 'z-backup' ) );
+			ZBackup_Progress::finish(
+				__( 'Backup complete.', 'z-backup' ),
+				array(
+					'db_stats' => $result['db_stats'],
+					'files'    => $result['files'],
+				)
+			);
+			$this->clean_output_buffers();
 			wp_send_json_success( $result );
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
 			ZBackup_Progress::fail( $e->getMessage() );
+			$this->clean_output_buffers();
 			wp_send_json_error( array( 'message' => $e->getMessage() ) );
 		}
 	}
 
 	/**
 	 * AJAX: progress of a running job.
+	 *
+	 * Does not call check_request() because during database restore the users/options tables
+	 * are temporarily dropped and re-imported, which would invalidate cookies/nonces mid-restore.
+	 * Access is gated by the unguessable 20-character random job token.
 	 */
 	public function ajax_progress() {
-		$this->check_request();
-		$progress = ZBackup_Progress::read( $this->request_job() );
+		if ( function_exists( 'session_status' ) && PHP_SESSION_ACTIVE === session_status() ) {
+			@session_write_close(); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+		}
+		$job = $this->request_job();
+		if ( strlen( $job ) < 16 ) {
+			$this->clean_output_buffers();
+			wp_send_json_error( array( 'message' => 'invalid-job' ) );
+		}
+		$progress = ZBackup_Progress::read( $job );
+		$this->clean_output_buffers();
 		if ( null === $progress ) {
 			wp_send_json_error( array( 'message' => 'not-found' ) );
 		}
@@ -166,51 +249,100 @@ class ZBackup_Admin {
 	}
 
 	/**
-	 * AJAX: receive one upload chunk (2 MB each, so server upload limits do not matter).
+	 * AJAX: receive one upload chunk (supports binary multipart/form-data and base64 fallback,
+	 * plus byte_offset seeking so chunk retries and dynamic chunk-size step-down are idempotent).
 	 */
 	public function ajax_upload_chunk() {
 		$this->check_request();
+		ZBackup_Engine::boost_environment();
 
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce checked in check_request().
 		$file_name    = isset( $_POST['file_name'] ) ? sanitize_file_name( wp_unslash( $_POST['file_name'] ) ) : '';
 		$upload_id    = isset( $_POST['upload_id'] ) ? ZBackup_Progress::sanitize_job( sanitize_key( wp_unslash( $_POST['upload_id'] ) ) ) : '';
 		$chunk_index  = isset( $_POST['chunk_index'] ) ? absint( $_POST['chunk_index'] ) : 0;
 		$total_chunks = isset( $_POST['total_chunks'] ) ? max( 1, absint( $_POST['total_chunks'] ) ) : 1;
+		$byte_offset  = isset( $_POST['byte_offset'] ) ? max( -1, (int) $_POST['byte_offset'] ) : -1;
+		$total_size   = isset( $_POST['total_size'] ) ? max( 0, (int) $_POST['total_size'] ) : 0;
+		$is_last      = ! empty( $_POST['is_last'] ) || ( $chunk_index + 1 >= $total_chunks );
 		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized, WordPress.Security.ValidatedSanitizedInput.MissingUnslash -- Temporary upload path, validated with is_uploaded_file().
-		$tmp_name = isset( $_FILES['chunk']['tmp_name'] ) ? (string) $_FILES['chunk']['tmp_name'] : '';
+		$tmp_name     = isset( $_FILES['chunk']['tmp_name'] ) ? (string) $_FILES['chunk']['tmp_name'] : '';
+		$upload_err   = isset( $_FILES['chunk']['error'] ) ? (int) $_FILES['chunk']['error'] : UPLOAD_ERR_NO_FILE;
+		// phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- Validated with base64_decode(..., true).
+		$chunk_b64    = isset( $_POST['chunk_base64'] ) ? (string) wp_unslash( $_POST['chunk_base64'] ) : '';
 		// phpcs:enable
 
 		$ext = strtolower( pathinfo( $file_name, PATHINFO_EXTENSION ) );
 		if ( ! in_array( $ext, ZBackup_Engine::$extensions, true ) ) {
+			$this->clean_output_buffers();
 			wp_send_json_error( array( 'message' => esc_html__( 'Only .zip, .zbak and .wpress files are accepted.', 'z-backup' ) ) );
 		}
 		if ( '' === $upload_id ) {
+			$this->clean_output_buffers();
 			wp_send_json_error( array( 'message' => esc_html__( 'Invalid upload id.', 'z-backup' ) ) );
 		}
-		if ( '' === $tmp_name || ! is_uploaded_file( $tmp_name ) ) {
-			wp_send_json_error( array( 'message' => esc_html__( 'No chunk data received.', 'z-backup' ) ) );
+
+		$raw_bytes = null;
+		if ( '' !== $chunk_b64 ) {
+			$decoded = base64_decode( $chunk_b64, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+			if ( false === $decoded ) {
+				$this->clean_output_buffers();
+				wp_send_json_error( array( 'message' => esc_html__( 'Invalid base64 chunk payload.', 'z-backup' ) ) );
+			}
+			$raw_bytes = $decoded;
+		} elseif ( '' === $tmp_name || UPLOAD_ERR_OK !== $upload_err || ! is_uploaded_file( $tmp_name ) ) {
+			$this->clean_output_buffers();
+			wp_send_json_error(
+				array(
+					'message'    => esc_html( sprintf( __( 'No chunk data received (upload error code %d).', 'z-backup' ), $upload_err ) ),
+					'retry_b64'  => true,
+					'error_code' => $upload_err,
+				)
+			);
 		}
 
 		$storage_dir = ZBackup_Engine::get_storage_dir();
 		$part_path   = $storage_dir . '/upload-' . $upload_id . '.part';
 
-		$out = ZBackup_File::open( $part_path, 0 === $chunk_index ? 'wb' : 'ab' );
-		$in  = ZBackup_File::open( $tmp_name, 'rb' );
-		if ( ! $out || ! $in ) {
-			ZBackup_File::close( $out );
-			ZBackup_File::close( $in );
-			wp_send_json_error( array( 'message' => esc_html__( 'Could not write the temporary file in the z-backups folder.', 'z-backup' ) ) );
-		}
-		try {
-			ZBackup_File::copy_stream( $in, $out );
-		} catch ( Exception $e ) {
-			wp_send_json_error( array( 'message' => $e->getMessage() ) );
-		} finally {
-			ZBackup_File::close( $in );
-			ZBackup_File::close( $out );
+		if ( $byte_offset >= 0 ) {
+			$out = ZBackup_File::open( $part_path, ( 0 === $byte_offset ) ? 'wb' : 'cb' );
+			if ( $out && $byte_offset > 0 ) {
+				@fseek( $out, $byte_offset ); // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fseek, WordPress.PHP.NoSilencedErrors.Discouraged
+				@ftruncate( $out, $byte_offset ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged
+			}
+		} else {
+			$out = ZBackup_File::open( $part_path, 0 === $chunk_index ? 'wb' : 'ab' );
 		}
 
-		if ( $chunk_index + 1 < $total_chunks ) {
+		if ( ! $out ) {
+			$this->clean_output_buffers();
+			wp_send_json_error( array( 'message' => esc_html__( 'Could not write the temporary file in the z-backups folder.', 'z-backup' ) ) );
+		}
+
+		try {
+			if ( null !== $raw_bytes ) {
+				ZBackup_File::write_all( $out, $raw_bytes );
+			} else {
+				$in = ZBackup_File::open( $tmp_name, 'rb' );
+				if ( ! $in ) {
+					ZBackup_File::close( $out );
+					$this->clean_output_buffers();
+					wp_send_json_error( array( 'message' => esc_html__( 'Could not read the uploaded temporary chunk.', 'z-backup' ) ) );
+				}
+				try {
+					ZBackup_File::copy_stream( $in, $out );
+				} finally {
+					ZBackup_File::close( $in );
+				}
+			}
+		} catch ( Throwable $e ) {
+			ZBackup_File::close( $out );
+			$this->clean_output_buffers();
+			wp_send_json_error( array( 'message' => $e->getMessage() ) );
+		}
+		ZBackup_File::close( $out );
+
+		if ( ! $is_last ) {
+			$this->clean_output_buffers();
 			wp_send_json_success(
 				array(
 					'completed'   => false,
@@ -219,18 +351,45 @@ class ZBackup_Admin {
 			);
 		}
 
+		clearstatcache( true, $part_path );
+		if ( $total_size > 0 && is_file( $part_path ) && (int) filesize( $part_path ) !== $total_size ) {
+			$this->clean_output_buffers();
+			wp_send_json_error(
+				array(
+					'message' => esc_html(
+						sprintf(
+							/* translators: 1: received bytes, 2: expected bytes. */
+							__( 'Uploaded file size mismatch (%1$d of %2$d bytes received).', 'z-backup' ),
+							(int) filesize( $part_path ),
+							$total_size
+						)
+					),
+				)
+			);
+		}
+
 		// Random suffix so the final file name cannot be guessed on servers that ignore .htaccess.
 		$final_name = pathinfo( $file_name, PATHINFO_FILENAME ) . '-' . ZBackup_Engine::random_token( 12 ) . '.' . $ext;
-		if ( ! ZBackup_File::move( $part_path, $storage_dir . '/' . $final_name ) ) {
+		$final_path = $storage_dir . '/' . $final_name;
+		if ( ! ZBackup_File::move( $part_path, $final_path ) ) {
 			wp_delete_file( $part_path );
+			$this->clean_output_buffers();
 			wp_send_json_error( array( 'message' => esc_html__( 'Could not finish the uploaded file.', 'z-backup' ) ) );
 		}
 
+		$quick_check = ZBackup_Engine::quick_check_backup( $final_path );
+		if ( empty( $quick_check['valid'] ) ) {
+			wp_delete_file( $final_path );
+			$this->clean_output_buffers();
+			wp_send_json_error( array( 'message' => $quick_check['message'] ) );
+		}
+
+		$this->clean_output_buffers();
 		wp_send_json_success(
 			array(
 				'completed' => true,
 				'filename'  => $final_name,
-				'verify'    => ZBackup_Engine::verify_backup( $storage_dir . '/' . $final_name ),
+				'verify'    => $quick_check,
 			)
 		);
 	}
@@ -240,6 +399,7 @@ class ZBackup_Admin {
 	 */
 	public function ajax_restore() {
 		$this->check_request();
+		ZBackup_Engine::boost_environment();
 
 		// phpcs:disable WordPress.Security.NonceVerification.Missing -- Nonce checked in check_request().
 		$filename   = isset( $_POST['filename'] ) ? sanitize_file_name( wp_unslash( $_POST['filename'] ) ) : '';
@@ -248,6 +408,7 @@ class ZBackup_Admin {
 
 		$path = ZBackup_Engine::resolve_backup_path( $filename );
 		if ( '' === $path || ! is_file( $path ) ) {
+			$this->clean_output_buffers();
 			/* translators: %s: file name. */
 			wp_send_json_error( array( 'message' => esc_html( sprintf( __( 'Backup file not found: %s', 'z-backup' ), $filename ) ) ) );
 		}
@@ -255,10 +416,12 @@ class ZBackup_Admin {
 		ZBackup_Progress::start( $this->request_job() );
 		try {
 			$result = ZBackup_Engine::restore_backup( $path, array( 'keep_admin_credentials' => $keep_admin ) );
-			ZBackup_Progress::finish( __( 'Restore complete.', 'z-backup' ) );
+			ZBackup_Progress::finish( __( 'Restore complete.', 'z-backup' ), $result );
+			$this->clean_output_buffers();
 			wp_send_json_success( $result );
-		} catch ( Exception $e ) {
+		} catch ( Throwable $e ) {
 			ZBackup_Progress::fail( $e->getMessage() );
+			$this->clean_output_buffers();
 			wp_send_json_error( array( 'message' => $e->getMessage() ) );
 		}
 	}
@@ -268,6 +431,7 @@ class ZBackup_Admin {
 	 */
 	public function ajax_verify() {
 		$this->check_request();
+		ZBackup_Engine::boost_environment();
 		// phpcs:ignore WordPress.Security.NonceVerification.Missing -- Nonce checked in check_request().
 		$filename = isset( $_POST['filename'] ) ? sanitize_file_name( wp_unslash( $_POST['filename'] ) ) : '';
 		$path     = ZBackup_Engine::resolve_backup_path( $filename );
@@ -276,6 +440,7 @@ class ZBackup_Admin {
 			'message' => __( 'Unsupported file type.', 'z-backup' ),
 		) : ZBackup_Engine::verify_backup( $path );
 
+		$this->clean_output_buffers();
 		if ( ! empty( $verify['valid'] ) ) {
 			wp_send_json_success( $verify );
 		}
@@ -473,7 +638,7 @@ class ZBackup_Admin {
 
 					<div class="zbackup-checkboxes zbackup-checkboxes-restore">
 						<label>
-							<input type="checkbox" id="zbackup-keep-admin" value="1">
+							<input type="checkbox" id="zbackup-keep-admin" value="1" checked>
 							<?php
 							/* translators: %s: user login. */
 							echo esc_html( sprintf( __( 'Keep the password of the current account (%s) after restoring', 'z-backup' ), $current_user->user_login ) );
